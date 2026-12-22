@@ -15,22 +15,39 @@
 		{
 			font-size: .8em;
 		}
-		.c-the
-		{
-			color: red;
-		}
-		.c-and
-		{
-			color: green;
-		}
+		#settings {
+	position: fixed;
+	top: 12px;
+	right: 12px;
+	z-index: 1000;
+	padding: 10px 12px;
+	background: rgba(0, 0, 0, 0.85);
+	color: white;
+	font: 14px sans-serif;
+	text-align: left;
+	border-radius: 6px;
+}
 
-		.c-hurricane {
-			background-image:
-					linear-gradient(to right, red,orange,yellow,green,blue,indigo,violet);
-			-webkit-background-clip: text;
-			-webkit-text-fill-color: transparent;
-			animation: move 60s linear infinite;
-		}
+#settings label {
+	display: block;
+	margin-top: 6px;
+}
+
+body.color-words .c-the {
+	color: red;
+}
+
+body.color-words .c-and {
+	color: green;
+}
+
+body.color-words .c-hurricane {
+	background-image: linear-gradient(to right, red, orange, yellow, green, blue, indigo, violet);
+	-webkit-background-clip: text;
+	-webkit-text-fill-color: transparent;
+	animation: move 60s linear infinite;
+}
+
 
 		@keyframes move {
 			to {
@@ -46,6 +63,12 @@
 	</style>
 </head>
 <body>
+
+	<div id="settings">
+	<strong>Settings</strong>
+	<label><input id="autoplay-toggle" type="checkbox" checked> Audio autoplay</label>
+	<label><input id="color-toggle" type="checkbox" checked> Color highlighted words</label>
+</div>
 
 <div class="reveal">
 	<div class="slides">
@@ -239,5 +262,31 @@
 		//plugins: [ RevealMarkdown, RevealHighlight, RevealNotes ]
 	});
 </script>
+<script>
+	const autoplayToggle = document.getElementById("autoplay-toggle");
+	const colorToggle = document.getElementById("color-toggle");
+
+	function updateAutoplay() {
+		document.querySelectorAll("audio").forEach(audio => {
+			if (autoplayToggle.checked) {
+				audio.setAttribute("data-autoplay", "");
+			} else {
+				audio.removeAttribute("data-autoplay");
+				audio.pause();
+			}
+		});
+	}
+
+	function updateColors() {
+		document.body.classList.toggle("color-words", colorToggle.checked);
+	}
+
+	autoplayToggle.addEventListener("change", updateAutoplay);
+	colorToggle.addEventListener("change", updateColors);
+
+	updateAutoplay();
+	updateColors();
+</script>
+
 </body>
 </html>
