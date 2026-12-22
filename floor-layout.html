@@ -249,25 +249,25 @@
   <div class="inputs">
     <label>
       A boards available
-      <input id="qtyA" type="number" min="0" step="1" value="11">
+      <input id="qtyA" type="number" min="0" step="1" value="13">
       <small class="help">Uncut source boards with the A face pattern.</small>
     </label>
 
     <label>
       B boards available
-      <input id="qtyB" type="number" min="0" step="1" value="14">
+      <input id="qtyB" type="number" min="0" step="1" value="15">
       <small class="help">Uncut source boards with the B face pattern.</small>
     </label>
 
     <label>
       C boards available
-      <input id="qtyC" type="number" min="0" step="1" value="20">
+      <input id="qtyC" type="number" min="0" step="1" value="16">
       <small class="help">Uncut source boards with the C face pattern.</small>
     </label>
 
     <label>
       D boards available
-      <input id="qtyD" type="number" min="0" step="1" value="11">
+      <input id="qtyD" type="number" min="0" step="1" value="12">
       <small class="help">Uncut source boards with the D face pattern.</small>
     </label>
   </div>
@@ -406,8 +406,18 @@
   <small class="help">Discourage a real plank joint lining up with an illustrated face-pattern seam.</small>
 </label>
 
+<label>
+  Repeated pattern two rows apart
+  <input id="weightRepeatedTwoApart" type="range"
+         min="0" max="60" step="1" value="20">
+  <output id="weightRepeatedTwoApartValue">20</output>
+  <small class="help">
+    Discourage matching runs of three or more boards in the same positions
+    in rows with one course between them.
+  </small>
+</label>
 
-  </div>
+</div>
 
   <p class="small">
     Courses are evenly ripped to fit the usable room width. This avoids a narrow final
@@ -574,6 +584,7 @@ function readInputs() {
       hPattern: num("weightH"),
       cutRepeat: num("weightCutRepeat"),
       patternAlignment: num("weightPatternAlignment"),
+      repeatedTwoApart: num("weightRepeatedTwoApart"),
 
     }
   };
@@ -1031,6 +1042,81 @@ for (let r = 0; r < state.rows.length; r++) {
     penalizeJointSeamAlignment(jointRows[r + 1], faceSeamsByRow[r]);
   }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  // Matching board runs in courses two rows apart (one row between them).
+  // A board matches when its type and installed start/end positions match.
+  const piecesByRow = Array.from(
+    { length: state.rows.length },
+    () => []
+  );
+
+  for (const piece of pieces) {
+    piecesByRow[piece.row].push(piece);
+  }
+
+  for (const rowPieces of piecesByRow) {
+    rowPieces.sort((a, b) => a.index - b.index);
+  }
+
+  const positionTolerance = 0.01;
+
+  for (let r = 0; r < piecesByRow.length - 2; r++) {
+    const rowA = piecesByRow[r];
+    const rowB = piecesByRow[r + 2];
+    let longestRun = 0;
+
+    // Try every possible starting board in each row, then extend the
+    // run while consecutive boards match in type and position.
+    for (let i = 0; i < rowA.length; i++) {
+      for (let j = 0; j < rowB.length; j++) {
+        let run = 0;
+
+        while (i + run < rowA.length && j + run < rowB.length) {
+          const a = rowA[i + run];
+          const b = rowB[j + run];
+
+          const samePosition =
+            Math.abs(a.x - b.x) <= positionTolerance &&
+            Math.abs(a.end - b.end) <= positionTolerance;
+
+          if (a.type !== b.type || !samePosition) break;
+          run++;
+        }
+
+        longestRun = Math.max(longestRun, run);
+      }
+    }
+
+    if (longestRun >= 3) {
+      score += p.weights.repeatedTwoApart * (longestRun - 2);
+    }
+  }
+
+
+
+
+
+
+
+
 
 
 
