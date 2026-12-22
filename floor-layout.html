@@ -133,6 +133,30 @@
   background: transparent;
 }
 
+.search-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#stop {
+  background: #626b75;
+}
+
+.score-panel {
+  margin-top: 12px;
+  max-width: 440px;
+}
+
+.score-panel canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  border: 1px solid #d9dde2;
+  background: #fff;
+}
+
 
 </style>
 </head>
@@ -279,7 +303,7 @@
   <div class="inputs">
     <label>
       Search iterations
-      <input id="iterations" type="range" min="1000" max="100000" step="1000" value="30000">
+      <input id="iterations" type="range" min="1000" max="2000000" step="1000" value="30000">
       <output id="iterationsValue">30000</output>
       <small class="help">More iterations take longer and may find a better-scoring candidate.</small>
     </label>
@@ -373,9 +397,25 @@
     strip, but assumes every course can be ripped to the same width.
   </p>
 
+  <div class="search-buttons">
   <button id="run">Search for a layout</button>
-  <div id="status" role="status" aria-live="polite"></div>
-  <div id="summary"></div>
+  <button id="stop" type="button" disabled>Stop search</button>
+</div>
+
+<div id="status" role="status" aria-live="polite"></div>
+
+<div class="score-panel">
+  <strong>Best score so far</strong>
+  <span id="scoreReadout" class="small">Run a search to see scores.</span>
+  <canvas id="scoreChart" width="420" height="110"
+          role="img" aria-label="Graph of the best layout score over search progress">
+    Score graph.
+  </canvas>
+  <small class="help">Lower scores are better. The vertical axis is logarithmic.</small>
+</div>
+
+<div id="summary"></div>
+
 </div>
 
 <div class="panel">
@@ -409,6 +449,74 @@ const COLOR_SCHEMES = {
 };
 
 let activeColorScheme = "original";
+
+let stopRequested = false;
+
+function drawScoreChart(scores) {
+  const canvas = document.getElementById("scoreChart");
+  const ctx = canvas.getContext("2d");
+  const width = canvas.width;
+  const height = canvas.height;
+  const pad = { left: 42, right: 8, top: 8, bottom: 20 };
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.font = "10px system-ui, sans-serif";
+  ctx.fillStyle = "#606872";
+  ctx.strokeStyle = "#e2e5e8";
+  ctx.lineWidth = 1;
+
+  const values = scores.map(score => Math.log10(1 + Math.max(0, score)));
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+
+  if (max - min < 0.001) {
+    min = Math.max(0, min - 0.5);
+    max += 0.5;
+  }
+
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  // Light horizontal guides.
+  for (let i = 0; i <= 2; i++) {
+    const y = pad.top + (plotH * i) / 2;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(width - pad.right, y);
+    ctx.stroke();
+  }
+
+  ctx.fillText("progress", width - 48, height - 4);
+
+  if (scores.length === 1) {
+    ctx.fillStyle = "#1769aa";
+    ctx.beginPath();
+    ctx.arc(pad.left, pad.top + plotH / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  ctx.strokeStyle = "#1769aa";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+
+  values.forEach((value, index) => {
+    const x = pad.left + (plotW * index) / (values.length - 1);
+    const y = pad.top + plotH * (1 - (value - min) / (max - min));
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+
+  ctx.stroke();
+}
+
+function updateScoreChart(scores) {
+  const bestScore = scores[scores.length - 1];
+  document.getElementById("scoreReadout").textContent =
+    `Best score: ${bestScore.toFixed(2)}`;
+  drawScoreChart(scores);
+}
+
 
 const SEAM_SIDE = { A: "upper", D: "upper", B: "lower", C: "lower" };
 const OFFSETS = [
@@ -1123,13 +1231,19 @@ function validateInputs(p) {
 
 async function runSearch() {
   const button = document.getElementById("run");
+  const stopButton = document.getElementById("stop");
   const status = document.getElementById("status");
   const summary = document.getElementById("summary");
 
+  stopRequested = false;
   button.disabled = true;
+  stopButton.disabled = false;
   status.textContent = "Preparing search…";
   summary.textContent = "";
   document.getElementById("cutPlan").innerHTML = "";
+
+  const scores = [];
+  updateScoreChart([0]);
 
   await new Promise(resolve => setTimeout(resolve, 30));
 
@@ -1145,6 +1259,11 @@ async function runSearch() {
     let best = cloneState(current);
     let bestEval = evaluate(best, p);
 
+    scores.push(bestEval.score);
+    updateScoreChart(scores);
+
+    let stopped = false;
+
     for (let i = 0; i < p.iterations; i++) {
       const candidate = mutate(current, p);
       const candidateEval = evaluate(candidate, p);
@@ -1153,7 +1272,9 @@ async function runSearch() {
 
       if (
         candidateEval.score < currentEval.score ||
-        Math.random() < Math.exp((currentEval.score - candidateEval.score) / temperature)
+        Math.random() < Math.exp(
+          (currentEval.score - candidateEval.score) / temperature
+        )
       ) {
         current = candidate;
         currentEval = candidateEval;
@@ -1164,9 +1285,18 @@ async function runSearch() {
         bestEval = candidateEval;
       }
 
-      if (i % 1000 === 0 && i > 0) {
-        status.textContent = `Searching… ${Math.round(100 * progress)}%`;
+      // Update the graph and yield to the browser regularly so Stop can respond.
+      if ((i + 1) % 250 === 0 || i + 1 === p.iterations) {
+        scores.push(bestEval.score);
+        updateScoreChart(scores);
+        status.textContent =
+          `Searching… ${Math.round(100 * ((i + 1) / p.iterations))}%`;
         await new Promise(resolve => setTimeout(resolve, 0));
+
+        if (stopRequested) {
+          stopped = true;
+          break;
+        }
       }
     }
 
@@ -1197,13 +1327,17 @@ async function runSearch() {
       `<span class="small">Dashed marks show sawn wall ends. Interior ends are assigned as factory ends in the cut plan. ` +
       `The face seam marks are illustrative; confirm actual lock compatibility with the flooring instructions.</span>`;
 
-    status.textContent = `Search complete (${p.iterations.toLocaleString()} iterations).`;
+    status.textContent = stopped
+      ? "Search stopped. Showing the best layout found so far."
+      : `Search complete (${p.iterations.toLocaleString()} iterations).`;
   } catch (error) {
     status.textContent = `Error: ${error.message}`;
   } finally {
     button.disabled = false;
+    stopButton.disabled = true;
   }
 }
+
 
 document.querySelectorAll('input[type="range"]').forEach(input => {
   const output = document.getElementById(`${input.id}Value`);
@@ -1213,6 +1347,14 @@ document.querySelectorAll('input[type="range"]').forEach(input => {
 });
 
 document.getElementById("run").addEventListener("click", runSearch);
+
+document.getElementById("stop").addEventListener("click", () => {
+  stopRequested = true;
+  document.getElementById("stop").disabled = true;
+  document.getElementById("status").textContent =
+    "Stopping at the next search checkpoint…";
+});
+
 
 function applyColorScheme() {
   const palette = COLOR_SCHEMES[activeColorScheme];
