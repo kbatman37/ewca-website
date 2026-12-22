@@ -1,0 +1,1233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vinyl Plank Layout Planner</title>
+<style>
+  :root {
+    font-family: system-ui, sans-serif;
+    color: #20242a;
+    background: #f5f6f7;
+  }
+
+  body {
+    max-width: 1100px;
+    margin: 24px auto;
+    padding: 0 16px;
+  }
+
+  h1 { font-size: 1.55rem; margin-bottom: 6px; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+
+  .note {
+    color: #515963;
+    max-width: 850px;
+    line-height: 1.45;
+  }
+
+  .panel {
+    background: white;
+    padding: 16px;
+    margin: 14px 0;
+    border: 1px solid #d9dde2;
+    border-radius: 8px;
+  }
+
+  .inputs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  label { display: block; font-size: .9rem; }
+
+  input:not([type="range"]) {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px;
+    margin-top: 4px;
+  }
+
+  input[type="range"] { width: 100%; }
+
+  button {
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 6px;
+    background: #1769aa;
+    color: white;
+    font-size: 1rem;
+    cursor: pointer;
+  }
+
+  button:disabled { opacity: .6; cursor: wait; }
+
+  #status, #summary { margin-top: 12px; line-height: 1.5; }
+  #layout { width: 100%; overflow: auto; }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-width: 650px;
+    background: #fafafa;
+    border: 1px solid #ddd;
+  }
+
+  .small { color: #606872; font-size: .88rem; }
+  .warning { color: #8a3b00; }
+  .help { display: block; margin-top: 4px; color: #606872; font-size: .78rem; line-height: 1.3; }
+
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+
+  .table-wrap { overflow-x: auto; margin-top: 10px; }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: .86rem;
+  }
+
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 7px 9px;
+    border-bottom: 1px solid #e2e5e8;
+  }
+
+  th { background: #f3f5f6; }
+
+  code {
+    background: #eef0f2;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+
+.pattern-key {
+  margin-top: 16px;
+}
+
+.pattern-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.pattern-card {
+  padding: 8px;
+  border: 1px solid #d9dde2;
+  border-radius: 6px;
+  text-align: center;
+  color: #515963;
+  font-size: .82rem;
+}
+
+.pattern-card svg {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  border: 0;
+  background: transparent;
+}
+
+
+</style>
+</head>
+<body>
+<h1>Vinyl Plank Layout Planner</h1>
+
+<div class="panel">
+  <strong>How this planner works</strong>
+  <p>
+    This browser-based heuristic planner uses simulated annealing to explore row offsets
+    and plank-type assignments. It scores candidates using the adjustable preferences
+    below; it does not prove that a layout is globally optimal.
+  </p>
+  <p>
+    The cut plan assigns each piece to a source board. Interior joints are modeled to use
+    factory ends: a cut starter has its sawn end at the left wall, a cut end piece has its
+    sawn end at the right wall, and full middle boards retain both factory ends. Compatible
+    starter/end pieces may share a source board when they fit with the entered saw kerf.
+  </p>
+  <p class="small">
+    This is a planning aid, not a substitute for checking the flooring manufacturer's
+    installation instructions, actual lock profiles, and measurements before cutting.
+  </p>
+</div>
+
+<p class="note">
+  Planks are never rotated. The preview marks the A–D face pattern approximately:
+  A and D use the upper strip; B and C use the lower strip. Full-board face marks are
+  centered. Measurements are in inches.
+</p>
+
+<div class="panel">
+  <div class="inputs">
+    <label>
+      Room width
+      <input id="roomW" type="number" step="0.1" value="131.5">
+      <small class="help">Wall-to-wall measurement across the courses, before subtracting the perimeter gap.</small>
+    </label>
+
+    <label>
+      Room length
+      <input id="roomL" type="number" step="0.1" value="152">
+      <small class="help">Wall-to-wall measurement along the 48-inch plank direction, before subtracting the gap.</small>
+    </label>
+
+    <label>
+      Perimeter gap
+      <input id="gap" type="number" step="0.01" value="0.25">
+      <small class="help">Clearance at each wall. The planner subtracts it from both ends of each dimension.</small>
+    </label>
+
+    <label>
+      Plank width
+      <input id="plankW" type="number" step="0.01" value="8.7">
+      <small class="help">Face width of one plank. Courses are evenly ripped to fit the usable room width.</small>
+    </label>
+
+    <label>
+      Plank length
+      <input id="plankL" type="number" step="0.1" value="48">
+      <small class="help">Length of an uncut source board. Planks stay in their installed orientation.</small>
+    </label>
+
+    <label>
+      Saw kerf
+      <input id="kerf" type="number" step="0.01" value="0.125">
+      <small class="help">Material lost to a saw cut when two opposite-end pieces share a source board.</small>
+    </label>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="inputs">
+    <label>
+      A boards available
+      <input id="qtyA" type="number" min="0" step="1" value="11">
+      <small class="help">Uncut source boards with the A face pattern.</small>
+    </label>
+
+    <label>
+      B boards available
+      <input id="qtyB" type="number" min="0" step="1" value="14">
+      <small class="help">Uncut source boards with the B face pattern.</small>
+    </label>
+
+    <label>
+      C boards available
+      <input id="qtyC" type="number" min="0" step="1" value="20">
+      <small class="help">Uncut source boards with the C face pattern.</small>
+    </label>
+
+    <label>
+      D boards available
+      <input id="qtyD" type="number" min="0" step="1" value="11">
+      <small class="help">Uncut source boards with the D face pattern.</small>
+    </label>
+  </div>
+  <div class="pattern-key">
+  <strong>Plank face examples</strong>
+  <small class="help">Full 48-inch boards, shown schematically.</small>
+
+  <div class="pattern-grid">
+    <div class="pattern-card">
+      <svg viewBox="0 0 180 44" role="img" aria-label="A plank with a centered upper-strip face mark">
+        <rect data-plank-type="A" x="1" y="1" width="178" height="42" fill="#c9955b" stroke="#4a4035"/>
+        <line x1="1" y1="22" x2="179" y2="22" stroke="#725c46" opacity=".65"/>
+        <line x1="90" y1="1" x2="90" y2="22" stroke="#5c4939" stroke-width="1.5"/>
+      </svg>
+      A — upper strip
+    </div>
+
+    <div class="pattern-card">
+      <svg viewBox="0 0 180 44" role="img" aria-label="B plank with a centered lower-strip face mark">
+        <rect data-plank-type="B" x="1" y="1" width="178" height="42" fill="#b98248" stroke="#4a4035"/>
+        <line x1="1" y1="22" x2="179" y2="22" stroke="#725c46" opacity=".65"/>
+        <line x1="90" y1="22" x2="90" y2="43" stroke="#5c4939" stroke-width="1.5"/>
+      </svg>
+      B — lower strip
+    </div>
+
+    <div class="pattern-card">
+      <svg viewBox="0 0 180 44" role="img" aria-label="C plank with a centered lower-strip face mark">
+        <rect data-plank-type="C" x="1" y="1" width="178" height="42" fill="#d4a86d" stroke="#4a4035"/>
+        <line x1="1" y1="22" x2="179" y2="22" stroke="#725c46" opacity=".65"/>
+        <line x1="90" y1="22" x2="90" y2="43" stroke="#5c4939" stroke-width="1.5"/>
+      </svg>
+      C — lower strip
+    </div>
+
+    <div class="pattern-card">
+      <svg viewBox="0 0 180 44" role="img" aria-label="D plank with a centered upper-strip face mark">
+        <rect data-plank-type="D" x="1" y="1" width="178" height="42" fill="#ad7744" stroke="#4a4035"/>
+        <line x1="1" y1="22" x2="179" y2="22" stroke="#725c46" opacity=".65"/>
+        <line x1="90" y1="1" x2="90" y2="22" stroke="#5c4939" stroke-width="1.5"/>
+      </svg>
+      D — upper strip
+    </div>
+  </div>
+</div>
+
+</div>
+
+<div class="panel">
+  <div class="inputs">
+    <label>
+      Search iterations
+      <input id="iterations" type="range" min="1000" max="100000" step="1000" value="30000">
+      <output id="iterationsValue">30000</output>
+      <small class="help">More iterations take longer and may find a better-scoring candidate.</small>
+    </label>
+    <label>
+  Plank colors
+  <select id="colorScheme">
+    <option value="original">Original wood tones</option>
+    <option value="falseColor">High-contrast false colors</option>
+  </select>
+</label>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="inputs">
+    <label>
+      Waste / offcuts
+      <input id="weightWaste" type="range" min="0" max="2" step="0.05" value="0.25">
+      <output id="weightWasteValue">0.25</output>
+      <small class="help">Prefer layouts that use stock boards efficiently and leave less unusable material.</small>
+    </label>
+
+    <label>
+      Short cut pieces
+      <input id="weightShort" type="range" min="0" max="10" step="0.25" value="2.5">
+      <output id="weightShortValue">2.5</output>
+      <small class="help">Discourage wall-end pieces shorter than 8 inches.</small>
+    </label>
+
+    <label>
+      Same type touching in a row
+      <input id="weightSameRow" type="range" min="0" max="30" step="1" value="8">
+      <output id="weightSameRowValue">8</output>
+      <small class="help">Discourage neighboring pieces of the same A–D type within one course.</small>
+    </label>
+
+    <label>
+      Same type in neighboring rows
+      <input id="weightSameNeighbor" type="range" min="0" max="30" step="1" value="12">
+      <output id="weightSameNeighborValue">12</output>
+      <small class="help">Discourage the same A–D type appearing directly beside itself across courses.</small>
+    </label>
+
+    <label>
+      Aligned end joints
+      <input id="weightAligned" type="range" min="0" max="20" step="1" value="5">
+      <output id="weightAlignedValue">5</output>
+      <small class="help">Discourage end joints in consecutive courses from lining up closely.</small>
+    </label>
+
+    <label>
+      Repeated neighboring rows
+      <input id="weightRepeated" type="range" min="0" max="60" step="1" value="30">
+      <output id="weightRepeatedValue">30</output>
+      <small class="help">Discourage adjacent courses with the same cut pattern and type sequence.</small>
+    </label>
+
+    <label>
+      Stair-step pattern
+      <input id="weightStair" type="range" min="0" max="50" step="1" value="20">
+      <output id="weightStairValue">20</output>
+      <small class="help">Discourage joints that shift similarly across three consecutive courses.</small>
+    </label>
+
+    <label>
+      H-pattern
+      <input id="weightH" type="range" min="0" max="50" step="1" value="25">
+      <output id="weightHValue">25</output>
+      <small class="help">Discourage joints lining up with joints two courses later.</small>
+    </label>
+
+    <label>
+    Repeated wall-cut lengths
+    <input id="weightCutRepeat" type="range" min="0" max="30" step="1" value="8">
+    <output id="weightCutRepeatValue">8</output>
+    <small class="help">Discourage starter or end pieces in different courses from having similar cut lengths.</small>
+  </label>
+
+<label>
+  Real joint aligned with face seam
+  <input id="weightPatternAlignment" type="range" min="0" max="30" step="1" value="8">
+  <output id="weightPatternAlignmentValue">8</output>
+  <small class="help">Discourage a real plank joint lining up with an illustrated face-pattern seam.</small>
+</label>
+
+
+  </div>
+
+  <p class="small">
+    Courses are evenly ripped to fit the usable room width. This avoids a narrow final
+    strip, but assumes every course can be ripped to the same width.
+  </p>
+
+  <button id="run">Search for a layout</button>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="summary"></div>
+</div>
+
+<div class="panel">
+  <div id="layout" class="small">Run a search to see the layout.</div>
+  <div id="cutPlan"></div>
+</div>
+
+<script>
+"use strict";
+
+// Position of the face-pattern mark on an uncut source board,
+// measured as a fraction of its length. Adjust if the real pattern differs.
+const SOURCE_SEAM_FRACTION = { A: 0.5, B: 0.5, C: 0.5, D: 0.5 };
+
+const TYPES = ["A", "B", "C", "D"];
+const MIN_REAL_JOINT_GAP = 8;
+
+const COLOR_SCHEMES = {
+  original: {
+    A: "#c9955b",
+    B: "#b98248",
+    C: "#d4a86d",
+    D: "#ad7744"
+  },
+  falseColor: {
+    A: "#4F9DDE", // blue
+    B: "#F4B942", // amber
+    C: "#48B889", // green
+    D: "#B96AD9"  // purple
+  }
+};
+
+let activeColorScheme = "original";
+
+const SEAM_SIDE = { A: "upper", D: "upper", B: "lower", C: "lower" };
+const OFFSETS = [
+  8, 10, 12, 14, 16, 18, 20, 22, 24,
+  26, 28, 30, 32, 34, 36, 38, 40
+];
+
+const EPSILON = 1e-7;
+
+function readInputs() {
+  const num = id => Number(document.getElementById(id).value);
+  const counts = {
+    A: Math.max(0, Math.floor(num("qtyA"))),
+    B: Math.max(0, Math.floor(num("qtyB"))),
+    C: Math.max(0, Math.floor(num("qtyC"))),
+    D: Math.max(0, Math.floor(num("qtyD")))
+  };
+
+  return {
+    roomW: num("roomW"),
+    roomL: num("roomL"),
+    gap: num("gap"),
+    plankW: num("plankW"),
+    plankL: num("plankL"),
+    kerf: num("kerf"),
+    iterations: Math.max(500, Math.floor(num("iterations"))),
+    counts,
+    weights: {
+      waste: num("weightWaste"),
+      short: num("weightShort"),
+      sameRow: num("weightSameRow"),
+      sameNeighbor: num("weightSameNeighbor"),
+      aligned: num("weightAligned"),
+      repeated: num("weightRepeated"),
+      stair: num("weightStair"),
+      hPattern: num("weightH"),
+      cutRepeat: num("weightCutRepeat"),
+      patternAlignment: num("weightPatternAlignment"),
+
+    }
+  };
+}
+
+function makeRowLengths(offset, usableLength, plankLength) {
+  const lengths = [];
+  let remaining = usableLength;
+
+  if (offset > EPSILON && remaining > EPSILON) {
+    const first = Math.min(offset, remaining);
+    lengths.push(first);
+    remaining -= first;
+  }
+
+  while (remaining > plankLength + EPSILON) {
+    lengths.push(plankLength);
+    remaining -= plankLength;
+  }
+
+  if (remaining > EPSILON) lengths.push(remaining);
+  return lengths;
+}
+
+function randomType(counts) {
+  const available = TYPES.filter(type => counts[type] > 0);
+  if (!available.length) return TYPES[Math.floor(Math.random() * TYPES.length)];
+  return available[Math.floor(Math.random() * available.length)];
+}
+
+function createState(p, rowCount) {
+  const rows = [];
+
+for (let r = 0; r < rowCount; r++) {
+  const allowedOffsets = OFFSETS.filter(offset =>
+    r === 0 ||
+    offsetsMeetJointGap(rows[r - 1].offset, offset, p)
+  );
+
+  if (allowedOffsets.length === 0) {
+    throw new Error(
+      "Could not create a layout meeting the 8-inch minimum joint spacing. Try adding more offset choices."
+    );
+  }
+
+  const offset =
+    allowedOffsets[Math.floor(Math.random() * allowedOffsets.length)];
+
+  const lengths = makeRowLengths(offset, p.usableL, p.plankL);
+  rows.push({ offset, types: lengths.map(() => randomType(p.counts)) });
+}
+
+
+  // Give longer pieces first choice of types with more available stock.
+  const jobs = [];
+  rows.forEach((row, r) => {
+    makeRowLengths(row.offset, p.usableL, p.plankL).forEach((len, i) => {
+      jobs.push({ r, i, len });
+    });
+  });
+  jobs.sort((a, b) => b.len - a.len);
+
+  const capacity = {};
+  TYPES.forEach(type => {
+    capacity[type] = p.counts[type] * p.plankL;
+  });
+
+  for (const job of jobs) {
+    let choices = TYPES.filter(type => p.counts[type] > 0);
+    if (!choices.length) choices = TYPES;
+
+    choices.sort((a, b) => capacity[b] - capacity[a]);
+    const chosen = choices[0];
+    rows[job.r].types[job.i] = chosen;
+    capacity[chosen] -= job.len;
+  }
+
+  return { rows };
+}
+
+function cloneState(state) {
+  return {
+    rows: state.rows.map(row => ({
+      offset: row.offset,
+      types: [...row.types]
+    }))
+  };
+}
+
+function normalizeState(state, p) {
+  for (const row of state.rows) {
+    const needed = makeRowLengths(row.offset, p.usableL, p.plankL).length;
+    while (row.types.length > needed) row.types.pop();
+    while (row.types.length < needed) row.types.push(randomType(p.counts));
+  }
+}
+
+function listPieces(state, p) {
+  const pieces = [];
+
+  state.rows.forEach((row, rowIndex) => {
+    const lengths = makeRowLengths(row.offset, p.usableL, p.plankL);
+    let x = 0;
+
+    lengths.forEach((len, index) => {
+      const isFull = Math.abs(len - p.plankL) < 0.05;
+      let role = "middle";
+
+      if (!isFull && index === 0 && x < EPSILON) role = "start";
+      else if (!isFull && index === lengths.length - 1) role = "end";
+
+      pieces.push({
+        row: rowIndex,
+        index,
+        x,
+        end: x + len,
+        len,
+        type: row.types[index] || randomType(p.counts),
+        role,
+        key: `${rowIndex}:${index}`
+      });
+
+      x += len;
+    });
+  });
+
+  return pieces;
+}
+
+/*
+ * Build an actual source-board cut assignment for one type.
+ * Full boards are used intact. A starter piece keeps the source board's
+ * right factory end; an end piece keeps its left factory end. One of each
+ * can share a source board if their lengths plus one kerf fit.
+ */
+function packType(typePieces, p) {
+  const full = typePieces.filter(piece => piece.role === "middle");
+  const starts = typePieces
+    .filter(piece => piece.role === "start")
+    .sort((a, b) => b.len - a.len);
+  const ends = typePieces
+    .filter(piece => piece.role === "end")
+    .sort((a, b) => b.len - a.len);
+
+  const boards = [];
+
+  for (const piece of full) {
+    boards.push({
+      cuts: [{
+        piece,
+        sourceStart: 0,
+        sourceEnd: p.plankL,
+        factoryEnd: "both",
+        sawnEnd: "none"
+      }]
+    });
+  }
+
+  const remainingEnds = new Set(ends);
+
+  for (const startPiece of starts) {
+    let bestEnd = null;
+    let bestRemainder = Infinity;
+
+    for (const endPiece of remainingEnds) {
+      const remainder = p.plankL - startPiece.len - endPiece.len - p.kerf;
+      if (remainder >= -EPSILON && remainder < bestRemainder) {
+        bestEnd = endPiece;
+        bestRemainder = remainder;
+      }
+    }
+
+    if (bestEnd) {
+      remainingEnds.delete(bestEnd);
+      boards.push({
+        cuts: [
+          {
+            piece: bestEnd,
+            sourceStart: 0,
+            sourceEnd: bestEnd.len,
+            factoryEnd: "left",
+            sawnEnd: "right"
+          },
+          {
+            piece: startPiece,
+            sourceStart: p.plankL - startPiece.len,
+            sourceEnd: p.plankL,
+            factoryEnd: "right",
+            sawnEnd: "left"
+          }
+        ]
+      });
+    } else {
+      boards.push({
+        cuts: [{
+          piece: startPiece,
+          sourceStart: p.plankL - startPiece.len,
+          sourceEnd: p.plankL,
+          factoryEnd: "right",
+          sawnEnd: "left"
+        }]
+      });
+    }
+  }
+
+  for (const endPiece of remainingEnds) {
+    boards.push({
+      cuts: [{
+        piece: endPiece,
+        sourceStart: 0,
+        sourceEnd: endPiece.len,
+        factoryEnd: "left",
+        sawnEnd: "right"
+      }]
+    });
+  }
+
+  const totalPieceLength = typePieces.reduce((sum, piece) => sum + piece.len, 0);
+  const totalStockLength = boards.length * p.plankL;
+
+  return {
+    boards,
+    used: boards.length,
+    waste: Math.max(0, totalStockLength - totalPieceLength)
+  };
+}
+
+function getJoints(row, p) {
+  const lengths = makeRowLengths(row.offset, p.usableL, p.plankL);
+  const joints = [];
+  let x = 0;
+
+  for (let i = 0; i < lengths.length - 1; i++) {
+    x += lengths[i];
+    joints.push(x);
+  }
+
+  return joints;
+}
+
+function offsetsMeetJointGap(offsetA, offsetB, p) {
+  const jointsA = getJoints({ offset: offsetA }, p);
+  const jointsB = getJoints({ offset: offsetB }, p);
+
+  for (const a of jointsA) {
+    for (const b of jointsB) {
+      if (Math.abs(a - b) + EPSILON < MIN_REAL_JOINT_GAP) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+function offsetAllowedForRow(state, rowIndex, offset, p) {
+  const previous = rowIndex - 1;
+  const next = rowIndex + 1;
+
+  if (
+    previous >= 0 &&
+    !offsetsMeetJointGap(state.rows[previous].offset, offset, p)
+  ) {
+    return false;
+  }
+
+  if (
+    next < state.rows.length &&
+    !offsetsMeetJointGap(offset, state.rows[next].offset, p)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+
+function evaluate(state, p) {
+  const pieces = listPieces(state, p);
+  const byType = Object.fromEntries(TYPES.map(type => [type, []]));
+
+  for (const piece of pieces) byType[piece.type].push(piece);
+
+  const packs = {};
+  let usedBoards = 0;
+  let waste = 0;
+  let excess = 0;
+
+  for (const type of TYPES) {
+    packs[type] = packType(byType[type], p);
+    usedBoards += packs[type].used;
+    waste += packs[type].waste;
+    excess += Math.max(0, packs[type].used - p.counts[type]);
+  }
+
+  let score = excess * 100000 + waste * p.weights.waste;
+
+  for (const piece of pieces) {
+    if (piece.role !== "middle" && piece.len < 8) {
+      score += (8 - piece.len) * p.weights.short;
+    }
+  }
+
+  for (const row of state.rows) {
+    for (let i = 1; i < row.types.length; i++) {
+      if (row.types[i] === row.types[i - 1]) {
+        score += p.weights.sameRow;
+      }
+    }
+  }
+
+  // Same-type pieces touching across neighboring courses.
+  for (let r = 0; r < state.rows.length - 1; r++) {
+    const upper = pieces.filter(piece => piece.row === r);
+    const lower = pieces.filter(piece => piece.row === r + 1);
+    let sameLength = 0;
+
+    for (const a of upper) {
+      for (const b of lower) {
+        const overlap = Math.max(
+          0,
+          Math.min(a.end, b.end) - Math.max(a.x, b.x)
+        );
+
+        if (overlap > 0 && a.type === b.type) sameLength += overlap;
+      }
+    }
+
+    score += p.weights.sameNeighbor * sameLength / p.usableL;
+  }
+
+  const jointRows = state.rows.map(row => getJoints(row, p));
+
+  // H-pattern: joints align in courses two rows apart.
+  for (let r = 0; r < jointRows.length - 2; r++) {
+    for (const x of jointRows[r]) {
+      if (jointRows[r + 2].some(y => Math.abs(x - y) <= 2)) {
+        score += p.weights.hPattern;
+      }
+    }
+  }
+
+  // Stair-step: similar joint shifts in the same direction across three rows.
+  for (let r = 0; r < jointRows.length - 2; r++) {
+    for (const x of jointRows[r]) {
+      let found = false;
+
+      for (const y of jointRows[r + 1]) {
+        const shift1 = y - x;
+        if (Math.abs(shift1) < 3 || Math.abs(shift1) > 18) continue;
+
+        for (const z of jointRows[r + 2]) {
+          const shift2 = z - y;
+
+          if (
+            Math.abs(shift2) >= 3 &&
+            Math.abs(shift2) <= 18 &&
+            shift1 * shift2 > 0 &&
+            Math.abs(shift1 - shift2) <= 2
+          ) {
+            score += p.weights.stair;
+            found = true;
+            break;
+          }
+        }
+
+        if (found) break;
+      }
+    }
+  }
+
+  // Closely aligned joints in neighboring courses.
+  for (let r = 0; r < state.rows.length - 1; r++) {
+    for (const x of jointRows[r]) {
+      for (const y of jointRows[r + 1]) {
+        const distance = Math.abs(x - y);
+        if (distance < 6) {
+          score += p.weights.aligned * (1 - distance / 6);
+        }
+      }
+    }
+  }
+
+  // Repeated neighboring rows: same offset and same type order.
+  for (let r = 1; r < state.rows.length; r++) {
+    const a = state.rows[r - 1];
+    const b = state.rows[r];
+
+    if (a.offset === b.offset && a.types.join("") === b.types.join("")) {
+      score += p.weights.repeated;
+    }
+  }
+
+  // Discourage repeated wall-cut lengths, comparing starters with starters
+  // and end pieces with end pieces. Lengths within 1 inch count as similar.
+  const cutLengthTolerance = 1.0;
+
+  for (const role of ["start", "end"]) {
+    const cutPieces = pieces.filter(piece => piece.role === role);
+
+    for (let i = 0; i < cutPieces.length; i++) {
+      for (let j = i + 1; j < cutPieces.length; j++) {
+        const difference = Math.abs(cutPieces[i].len - cutPieces[j].len);
+
+        if (difference < cutLengthTolerance) {
+          score += p.weights.cutRepeat *
+            (1 - difference / cutLengthTolerance);
+        }
+      }
+    }
+  }
+
+
+
+
+
+
+  // Face-pattern seam positions, using the same locations as the preview:
+// full boards centered; cut A/D pieces toward the right, B/C toward the left.
+const faceSeamsByRow = state.rows.map(() => []);
+
+for (const piece of pieces) {
+  const isAD = piece.type === "A" || piece.type === "D";
+  const seamFraction = piece.role === "middle"
+    ? 0.5
+    : (isAD ? 0.82 : 0.18);
+
+  faceSeamsByRow[piece.row].push(
+    piece.x + piece.len * seamFraction
+  );
+}
+
+const alignmentTolerance = 2; // inches
+
+function penalizeJointSeamAlignment(joints, seams) {
+  for (const joint of joints) {
+    for (const seam of seams) {
+      const distance = Math.abs(joint - seam);
+
+      if (distance < alignmentTolerance) {
+        score += p.weights.patternAlignment *
+          (1 - distance / alignmentTolerance);
+      }
+    }
+  }
+}
+
+// Also check within the same course.
+for (let r = 0; r < state.rows.length; r++) {
+  penalizeJointSeamAlignment(jointRows[r], faceSeamsByRow[r]);
+
+  // Check both directions across neighboring courses.
+  if (r < state.rows.length - 1) {
+    penalizeJointSeamAlignment(jointRows[r], faceSeamsByRow[r + 1]);
+    penalizeJointSeamAlignment(jointRows[r + 1], faceSeamsByRow[r]);
+  }
+}
+
+
+
+
+
+
+
+
+
+  return { score, pieces, packs, usedBoards, waste, excess };
+}
+
+function mutate(state, p) {
+  const next = cloneState(state);
+
+  if (Math.random() < 0.32) {
+    const rowIndex = Math.floor(Math.random() * next.rows.length);
+
+    const allowedOffsets = OFFSETS.filter(offset =>
+      offset !== next.rows[rowIndex].offset &&
+      offsetAllowedForRow(next, rowIndex, offset, p)
+    );
+
+    if (allowedOffsets.length > 0) {
+      next.rows[rowIndex].offset =
+        allowedOffsets[Math.floor(Math.random() * allowedOffsets.length)];
+
+      normalizeState(next, p);
+      return next;
+    }
+  }
+
+  const rowIndex = Math.floor(Math.random() * next.rows.length);
+  const typeIndex = Math.floor(Math.random() * next.rows[rowIndex].types.length);
+  next.rows[rowIndex].types[typeIndex] = randomType(p.counts);
+
+  return next;
+}
+
+
+function draw(state, p, result) {
+  const rowH = 31;
+  const gapY = 4;
+  const left = 48;
+  const right = 12;
+  const top = 18;
+  const svgW = 1000;
+  const scale = (svgW - left - right) / p.usableL;
+  const svgH = top + state.rows.length * (rowH + gapY) + 12;
+
+  let svg = `<svg viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Floor layout preview">`;
+  svg += `<text x="${left}" y="12" font-size="10" fill="#555">Usable length: ${p.usableL.toFixed(2)} in</text>`;
+
+  for (const piece of result.pieces) {
+    const x = left + piece.x * scale;
+    const y = top + piece.row * (rowH + gapY);
+    const w = piece.len * scale;
+    const color = COLOR_SCHEMES[activeColorScheme][piece.type];
+    const source = piece.sourceBoard || "not assigned";
+    const roleName = piece.role === "middle" ? "full middle board" : `${piece.role} wall piece`;
+    const tooltip =
+      `Row ${piece.row + 1}, ${piece.type}, ${piece.len.toFixed(2)} in, ` +
+      `${roleName}; source board ${source}.`;
+
+    svg += `<g><title>${tooltip}</title>`;
+    svg += `<rect data-plank-type="${piece.type}" x="${x}" y="${y}" width="${w}" height="${rowH}" fill="${color}" stroke="#4a4035" stroke-width="1"/>`;
+    svg += `<line x1="${x}" y1="${y + rowH / 2}" x2="${x + w}" y2="${y + rowH / 2}" stroke="#725c46" stroke-width="1" opacity=".65"/>`;
+
+    // The face mark stays at its position on the original source board.
+// It is visible only if that section of the source board remains in the cut piece.
+const sourceSeamX = p.plankL * SOURCE_SEAM_FRACTION[piece.type];
+const seamSurvives =
+  sourceSeamX > piece.sourceStart + EPSILON &&
+  sourceSeamX < piece.sourceEnd - EPSILON;
+
+if (seamSurvives && w > 8) {
+  const seamX = x + (sourceSeamX - piece.sourceStart) * scale;
+  const upperStrip = SEAM_SIDE[piece.type] === "upper";
+  const seamY1 = upperStrip ? y : y + rowH / 2;
+  const seamY2 = upperStrip ? y + rowH / 2 : y + rowH;
+
+  svg += `<line x1="${seamX}" y1="${seamY1}" x2="${seamX}" y2="${seamY2}" stroke="#5c4939" stroke-width="1.5"/>`;
+}
+
+
+    // Dashed mark at the sawn wall end of a starter/end piece.
+    if (piece.role === "start") {
+      svg += `<line x1="${x + 1}" y1="${y + 2}" x2="${x + 1}" y2="${y + rowH - 2}" stroke="#7a1e1e" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+    } else if (piece.role === "end") {
+      svg += `<line x1="${x + w - 1}" y1="${y + 2}" x2="${x + w - 1}" y2="${y + rowH - 2}" stroke="#7a1e1e" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+    }
+
+    if (w > 48) {
+      svg += `<text x="${x + 5}" y="${y + 19}" font-size="12" fill="#211b15">${piece.type} · ${piece.len.toFixed(1)}"</text>`;
+    } else if (w > 20) {
+      svg += `<text x="${x + 3}" y="${y + 19}" font-size="10" fill="#211b15">${piece.type}</text>`;
+    }
+
+    svg += `</g>`;
+  }
+
+  state.rows.forEach((_, rowIndex) => {
+    const y = top + rowIndex * (rowH + gapY) + 20;
+    svg += `<text x="5" y="${y}" font-size="11" fill="#555">R${rowIndex + 1}</text>`;
+  });
+
+  svg += `</svg>`;
+  document.getElementById("layout").innerHTML = svg;
+}
+
+function assignSourceBoards(result) {
+  const boardList = [];
+
+  for (const type of TYPES) {
+    const typePack = result.packs[type];
+
+    typePack.boards.forEach((board, boardIndex) => {
+      const boardId = `${type}-${String(boardIndex + 1).padStart(2, "0")}`;
+
+      for (const cut of board.cuts) {
+        cut.piece.sourceBoard = boardId;
+        cut.piece.sourceStart = cut.sourceStart;
+        cut.piece.sourceEnd = cut.sourceEnd;
+        cut.piece.factoryEnd = cut.factoryEnd;
+        cut.piece.sawnEnd = cut.sawnEnd;
+      }
+
+      boardList.push({ type, boardId, cuts: board.cuts });
+    });
+  }
+
+  return boardList;
+}
+
+function renderCutPlan(boards, p) {
+  let html = `
+    <details>
+      <summary>Source-board cut plan (${boards.length} boards)</summary>
+      <p class="small">
+        Source positions are measured from the left end of each uncut board. “Factory”
+        identifies the preserved factory end(s); “sawn” identifies the cut end.
+        A paired board holds an end piece at its left factory end and a starter piece
+        at its right factory end, with the entered kerf between them.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Source board</th>
+              <th>Piece</th>
+              <th>Installed role</th>
+              <th>Piece length</th>
+              <th>Source position</th>
+              <th>Ends retained</th>
+            </tr>
+          </thead>
+          <tbody>`;
+
+  for (const board of boards) {
+    for (const cut of board.cuts) {
+      const piece = cut.piece;
+      const roleText = piece.role === "middle"
+        ? "Full middle board"
+        : `${piece.role} wall piece`;
+
+      html += `
+        <tr>
+          <td>${board.boardId}</td>
+          <td>Row ${piece.row + 1}, piece ${piece.index + 1}</td>
+          <td>${roleText}</td>
+          <td>${piece.len.toFixed(2)} in</td>
+          <td>${cut.sourceStart.toFixed(2)}–${cut.sourceEnd.toFixed(2)} in</td>
+          <td>${cut.factoryEnd} factory; ${cut.sawnEnd} sawn</td>
+        </tr>`;
+    }
+  }
+
+  html += `
+          </tbody>
+        </table>
+      </div>
+    </details>`;
+
+  document.getElementById("cutPlan").innerHTML = html;
+}
+
+function validateInputs(p) {
+  const dimensions = [p.roomW, p.roomL, p.gap, p.plankW, p.plankL, p.kerf];
+  if (!dimensions.every(Number.isFinite)) {
+    throw new Error("Enter valid numeric measurements.");
+  }
+
+  if (p.roomW <= 0 || p.roomL <= 0 || p.plankW <= 0 || p.plankL <= 0) {
+    throw new Error("Room and plank dimensions must be greater than zero.");
+  }
+
+  if (p.gap < 0 || p.kerf < 0) {
+    throw new Error("Perimeter gap and saw kerf cannot be negative.");
+  }
+
+  p.usableW = p.roomW - 2 * p.gap;
+  p.usableL = p.roomL - 2 * p.gap;
+
+  if (p.usableW <= 0 || p.usableL <= 0) {
+    throw new Error("The gap leaves no usable floor area.");
+  }
+
+  if (p.usableL > p.plankL * 1000) {
+    throw new Error("Room length is too large for this planner.");
+  }
+
+  const totalBoards = TYPES.reduce((sum, type) => sum + p.counts[type], 0);
+  if (totalBoards === 0) {
+    throw new Error("Enter at least one available source board.");
+  }
+}
+
+async function runSearch() {
+  const button = document.getElementById("run");
+  const status = document.getElementById("status");
+  const summary = document.getElementById("summary");
+
+  button.disabled = true;
+  status.textContent = "Preparing search…";
+  summary.textContent = "";
+  document.getElementById("cutPlan").innerHTML = "";
+
+  await new Promise(resolve => setTimeout(resolve, 30));
+
+  try {
+    const p = readInputs();
+    validateInputs(p);
+
+    const rowCount = Math.ceil(p.usableW / p.plankW);
+    const courseW = p.usableW / rowCount;
+
+    let current = createState(p, rowCount);
+    let currentEval = evaluate(current, p);
+    let best = cloneState(current);
+    let bestEval = evaluate(best, p);
+
+    for (let i = 0; i < p.iterations; i++) {
+      const candidate = mutate(current, p);
+      const candidateEval = evaluate(candidate, p);
+      const progress = i / p.iterations;
+      const temperature = 12 * Math.pow(0.04, progress) + 0.03;
+
+      if (
+        candidateEval.score < currentEval.score ||
+        Math.random() < Math.exp((currentEval.score - candidateEval.score) / temperature)
+      ) {
+        current = candidate;
+        currentEval = candidateEval;
+      }
+
+      if (candidateEval.score < bestEval.score) {
+        best = cloneState(candidate);
+        bestEval = candidateEval;
+      }
+
+      if (i % 1000 === 0 && i > 0) {
+        status.textContent = `Searching… ${Math.round(100 * progress)}%`;
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+
+    // Re-evaluate the saved state so piece records and board assignments are fresh.
+    bestEval = evaluate(best, p);
+    const boards = assignSourceBoards(bestEval);
+    draw(best, p, bestEval);
+    renderCutPlan(boards, p);
+
+    const demand = TYPES.map(type =>
+      `${type}: ${bestEval.packs[type].used} needed / ${p.counts[type]} available`
+    ).join(" · ");
+
+    const inventoryText = bestEval.excess === 0
+      ? `<strong>Inventory fit:</strong> yes`
+      : `<strong class="warning">Inventory fit:</strong> no — this candidate exceeds available stock`;
+
+    const usableWidth = p.usableW.toFixed(2);
+    const usableLength = p.usableL.toFixed(2);
+
+    summary.innerHTML =
+      `${inventoryText}<br>` +
+      `<strong>Usable floor:</strong> ${usableWidth}" × ${usableLength}".<br>` +
+      `<strong>Courses:</strong> ${rowCount}, approximately ${courseW.toFixed(3)}" wide each.<br>` +
+      `<strong>Estimated source boards:</strong> ${bestEval.usedBoards}; ` +
+      `<strong>estimated offcut/kerf material:</strong> ${bestEval.waste.toFixed(1)} linear inches.<br>` +
+      `<strong>By type:</strong> ${demand}<br>` +
+      `<span class="small">Dashed marks show sawn wall ends. Interior ends are assigned as factory ends in the cut plan. ` +
+      `The face seam marks are illustrative; confirm actual lock compatibility with the flooring instructions.</span>`;
+
+    status.textContent = `Search complete (${p.iterations.toLocaleString()} iterations).`;
+  } catch (error) {
+    status.textContent = `Error: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.querySelectorAll('input[type="range"]').forEach(input => {
+  const output = document.getElementById(`${input.id}Value`);
+  input.addEventListener("input", () => {
+    output.value = input.value;
+  });
+});
+
+document.getElementById("run").addEventListener("click", runSearch);
+
+function applyColorScheme() {
+  const palette = COLOR_SCHEMES[activeColorScheme];
+
+  document.querySelectorAll("[data-plank-type]").forEach(element => {
+    const type = element.dataset.plankType;
+    element.setAttribute("fill", palette[type]);
+  });
+}
+
+document.getElementById("colorScheme").addEventListener("change", event => {
+  activeColorScheme = event.target.value;
+  applyColorScheme();
+});
+
+</script>
+</body>
+</html>
