@@ -18,21 +18,37 @@
 		{
 			font-size: .8em;
 		}
-		.c-the
-		{
+		#settings {
+			position: fixed;
+			top: 12px;
+			right: 12px;
+			z-index: 1000;
+			padding: 10px 12px;
+			background: rgba(0, 0, 0, 0.85);
+			color: white;
+			font: 14px sans-serif;
+			border-radius: 6px;
+		}
+
+		body.color-words .c-the {
 			color: red;
 		}
-		.c-and
-		{
+
+		body.color-words .c-and {
 			color: green;
 		}
 
-		.c-christ {
+		body.color-words .c-christ {
 			color: purple;
 		}
+
 	</style>
 </head>
 <body>
+
+<div id="settings">
+	<label><input id="color-toggle" type="checkbox" checked> Color highlighted words</label>
+</div>
 
 <div class="reveal">
 	<div class="slides">
@@ -81,5 +97,16 @@
 		slideNumber: true,
 	});
 </script>
+<script>
+	const colorToggle = document.getElementById("color-toggle");
+
+	function updateColors() {
+		document.body.classList.toggle("color-words", colorToggle.checked);
+	}
+
+	colorToggle.addEventListener("change", updateColors);
+	updateColors();
+</script>
+
 </body>
 </html>
