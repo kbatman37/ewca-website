@@ -157,6 +157,23 @@
   background: #fff;
 }
 
+.validation-panel {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #d9dde2;
+  border-radius: 6px;
+}
+
+.validation-pass { color: #176b3a; }
+.validation-fail { color: #a12622; }
+
+.validation-panel ul {
+  margin: 8px 0 0;
+  padding-left: 22px;
+}
+
+.validation-panel li { margin: 4px 0; }
+
 
 </style>
 </head>
@@ -415,6 +432,8 @@
 </div>
 
 <div id="summary"></div>
+
+<div id="validationResults"></div>
 
 </div>
 
@@ -1051,6 +1070,15 @@ function mutate(state, p) {
   return next;
 }
 
+function retainedFaceSeam(piece, p) {
+  const seamX = p.plankL * SOURCE_SEAM_FRACTION[piece.type];
+
+  return seamX > piece.sourceStart + EPSILON &&
+         seamX < piece.sourceEnd - EPSILON
+    ? seamX
+    : null;
+}
+
 
 function draw(state, p, result) {
   const rowH = 31;
@@ -1082,12 +1110,9 @@ function draw(state, p, result) {
 
     // The face mark stays at its position on the original source board.
 // It is visible only if that section of the source board remains in the cut piece.
-const sourceSeamX = p.plankL * SOURCE_SEAM_FRACTION[piece.type];
-const seamSurvives =
-  sourceSeamX > piece.sourceStart + EPSILON &&
-  sourceSeamX < piece.sourceEnd - EPSILON;
+const sourceSeamX = retainedFaceSeam(piece, p);
 
-if (seamSurvives && w > 8) {
+if (sourceSeamX !== null && w > 8) {
   const seamX = x + (sourceSeamX - piece.sourceStart) * scale;
   const upperStrip = SEAM_SIDE[piece.type] === "upper";
   const seamY1 = upperStrip ? y : y + rowH / 2;
@@ -1229,6 +1254,283 @@ function validateInputs(p) {
   }
 }
 
+
+function validateFinalPlan(state, p, result, boards, rowCount, courseW) {
+  const checks = [];
+  const tolerance = 0.01;
+  const add = (name, passed, detail) =>
+    checks.push({ name, passed, detail });
+
+  // Course count and evenly ripped width.
+  const widthOK =
+    state.rows.length === rowCount &&
+    courseW > 0 &&
+    courseW <= p.plankW + tolerance &&
+    Math.abs(courseW * rowCount - p.usableW) <= tolerance;
+
+  add(
+    "Course width and room-width coverage",
+    widthOK,
+    `${rowCount} courses at ${courseW.toFixed(3)} in each`
+  );
+
+  // Confirm each course is continuous and covers the usable room length.
+  let lengthCoverageOK = true;
+
+  for (let r = 0; r < rowCount; r++) {
+    const rowPieces = result.pieces
+      .filter(piece => piece.row === r)
+      .sort((a, b) => a.index - b.index);
+
+    let cursor = 0;
+
+    for (const piece of rowPieces) {
+      if (
+        Math.abs(piece.x - cursor) > tolerance ||
+        piece.len <= 0 ||
+        Math.abs(piece.end - (piece.x + piece.len)) > tolerance
+      ) {
+        lengthCoverageOK = false;
+      }
+
+      cursor = piece.end;
+    }
+
+    if (Math.abs(cursor - p.usableL) > tolerance) {
+      lengthCoverageOK = false;
+    }
+  }
+
+  add(
+    "Course length coverage",
+    lengthCoverageOK,
+    lengthCoverageOK
+      ? `Every course covers ${p.usableL.toFixed(2)} in without gaps or overlaps`
+      : "At least one course has a gap, overlap, invalid piece, or incorrect total length"
+  );
+
+  // The model represents piece length along the plank and course width across it.
+  const orientationOK =
+    courseW <= p.plankW + tolerance &&
+    result.pieces.every(piece =>
+      piece.len > 0 &&
+      piece.len <= p.plankL + tolerance &&
+      (piece.role !== "middle" ||
+        Math.abs(piece.len - p.plankL) <= tolerance)
+    );
+
+  add(
+    "Fixed orientation and plank-size limits",
+    orientationOK,
+    orientationOK
+      ? "No piece exceeds the source-board dimensions"
+      : "A piece or course exceeds the entered plank dimensions"
+  );
+
+  // Check actual joints in each pair of neighboring courses.
+  let minimumJointGap = Infinity;
+  let jointSpacingOK = true;
+
+  for (let r = 0; r < rowCount - 1; r++) {
+    const upperJoints = getJoints(state.rows[r], p);
+    const lowerJoints = getJoints(state.rows[r + 1], p);
+
+    for (const a of upperJoints) {
+      for (const b of lowerJoints) {
+        const distance = Math.abs(a - b);
+        minimumJointGap = Math.min(minimumJointGap, distance);
+
+        if (distance + EPSILON < MIN_REAL_JOINT_GAP) {
+          jointSpacingOK = false;
+        }
+      }
+    }
+  }
+
+  add(
+    "Minimum 8-inch joint spacing",
+    jointSpacingOK,
+    Number.isFinite(minimumJointGap)
+      ? `Closest neighboring-course joints: ${minimumJointGap.toFixed(2)} in`
+      : "No neighboring-course interior joints to compare"
+  );
+
+  // Check that interior mating ends are factory ends, and sawn ends face walls.
+  let factoryEndsOK = true;
+
+  for (let r = 0; r < rowCount; r++) {
+    const rowPieces = result.pieces
+      .filter(piece => piece.row === r)
+      .sort((a, b) => a.index - b.index);
+
+    for (let i = 0; i < rowPieces.length; i++) {
+      const piece = rowPieces[i];
+      const isFirst = i === 0;
+      const isLast = i === rowPieces.length - 1;
+
+      if (piece.sawnEnd === "left" && !isFirst) factoryEndsOK = false;
+      if (piece.sawnEnd === "right" && !isLast) factoryEndsOK = false;
+
+      if (piece.role === "start" &&
+          (!isFirst || piece.sawnEnd !== "left")) {
+        factoryEndsOK = false;
+      }
+
+      if (piece.role === "end" &&
+          (!isLast || piece.sawnEnd !== "right")) {
+        factoryEndsOK = false;
+      }
+
+      if (!isLast) {
+        const next = rowPieces[i + 1];
+        const rightIsFactory =
+          piece.factoryEnd === "right" || piece.factoryEnd === "both";
+        const leftIsFactory =
+          next.factoryEnd === "left" || next.factoryEnd === "both";
+
+        if (
+          !rightIsFactory ||
+          !leftIsFactory ||
+          piece.sawnEnd === "right" ||
+          next.sawnEnd === "left"
+        ) {
+          factoryEndsOK = false;
+        }
+      }
+    }
+  }
+
+  add(
+    "Factory ends at interior joints",
+    factoryEndsOK,
+    factoryEndsOK
+      ? "Interior joints use factory ends; any modeled sawn ends face walls"
+      : "A sawn end faces an interior joint, or a wall-cut piece is misplaced"
+  );
+
+  // Confirm source-board assignments, source ranges, board counts, and kerf.
+  const boardCounts = Object.fromEntries(TYPES.map(type => [type, 0]));
+  const pieceUses = new Map(result.pieces.map(piece => [piece.key, 0]));
+  let sourceCutsOK = true;
+
+  for (const board of boards) {
+    boardCounts[board.type]++;
+
+    const cuts = [...board.cuts].sort(
+      (a, b) => a.sourceStart - b.sourceStart
+    );
+
+    for (let i = 0; i < cuts.length; i++) {
+      const cut = cuts[i];
+      const piece = cut.piece;
+      pieceUses.set(piece.key, (pieceUses.get(piece.key) || 0) + 1);
+
+      if (
+        piece.type !== board.type ||
+        cut.sourceStart < -tolerance ||
+        cut.sourceEnd > p.plankL + tolerance ||
+        cut.sourceEnd <= cut.sourceStart ||
+        Math.abs((cut.sourceEnd - cut.sourceStart) - piece.len) > tolerance
+      ) {
+        sourceCutsOK = false;
+      }
+
+      const expectedEnds = {
+        middle: ["both", "none"],
+        start: ["right", "left"],
+        end: ["left", "right"]
+      }[piece.role];
+
+      if (
+        !expectedEnds ||
+        cut.factoryEnd !== expectedEnds[0] ||
+        cut.sawnEnd !== expectedEnds[1]
+      ) {
+        sourceCutsOK = false;
+      }
+
+      if (i > 0) {
+        const previous = cuts[i - 1];
+        const gap = cut.sourceStart - previous.sourceEnd;
+
+        if (gap + tolerance < p.kerf) {
+          sourceCutsOK = false;
+        }
+      }
+    }
+  }
+
+  if ([...pieceUses.values()].some(count => count !== 1)) {
+    sourceCutsOK = false;
+  }
+
+  add(
+    "Source-board cuts and kerf",
+    sourceCutsOK,
+    sourceCutsOK
+      ? "Each installed piece has one in-bounds source cut; paired cuts leave the required kerf"
+      : "A source cut is missing, duplicated, out of bounds, too short, or conflicts with the kerf"
+  );
+
+  const inventoryOK = TYPES.every(
+    type => boardCounts[type] <= p.counts[type]
+  );
+
+  add(
+    "Available stock by type",
+    inventoryOK,
+    TYPES.map(type =>
+      `${type}: ${boardCounts[type]} used / ${p.counts[type]} available`
+    ).join(" · ")
+  );
+
+  // Confirm any displayed face seam is on the retained part of its source board.
+  const faceMarksOK = result.pieces.every(piece => {
+    const seam = retainedFaceSeam(piece, p);
+    return seam === null ||
+      (seam > piece.sourceStart + EPSILON &&
+       seam < piece.sourceEnd - EPSILON);
+  });
+
+  add(
+    "Face-pattern marks match source cuts",
+    faceMarksOK,
+    faceMarksOK
+      ? "A seam is marked only when its source-board section is retained"
+      : "A face-pattern mark does not match its source-board cut"
+  );
+
+  return {
+    checks,
+    passed: checks.every(check => check.passed)
+  };
+}
+
+function renderValidationResults(validation) {
+  const container = document.getElementById("validationResults");
+  const overall = validation.passed
+    ? "All final checks passed."
+    : "Validation failed. The cut plan is withheld.";
+
+  const checksHTML = validation.checks.map(check => `
+    <li class="${check.passed ? "validation-pass" : "validation-fail"}">
+      <strong>${check.passed ? "PASS" : "FAIL"} — ${check.name}:</strong>
+      ${check.detail}
+    </li>
+  `).join("");
+
+  container.innerHTML = `
+    <section class="validation-panel" aria-live="polite">
+      <h2>Final validation</h2>
+      <p class="${validation.passed ? "validation-pass" : "validation-fail"}">
+        <strong>${overall}</strong>
+      </p>
+      <ul>${checksHTML}</ul>
+    </section>
+  `;
+}
+
+
 async function runSearch() {
   const button = document.getElementById("run");
   const stopButton = document.getElementById("stop");
@@ -1241,6 +1543,7 @@ async function runSearch() {
   status.textContent = "Preparing search…";
   summary.textContent = "";
   document.getElementById("cutPlan").innerHTML = "";
+  document.getElementById("validationResults").innerHTML = "";
 
   const scores = [];
   updateScoreChart([0]);
@@ -1303,8 +1606,24 @@ async function runSearch() {
     // Re-evaluate the saved state so piece records and board assignments are fresh.
     bestEval = evaluate(best, p);
     const boards = assignSourceBoards(bestEval);
-    draw(best, p, bestEval);
-    renderCutPlan(boards, p);
+const validation = validateFinalPlan(
+  best,
+  p,
+  bestEval,
+  boards,
+  rowCount,
+  courseW
+);
+
+draw(best, p, bestEval);
+renderValidationResults(validation);
+
+if (validation.passed) {
+  renderCutPlan(boards, p);
+} else {
+  document.getElementById("cutPlan").innerHTML = "";
+}
+
 
     const demand = TYPES.map(type =>
       `${type}: ${bestEval.packs[type].used} needed / ${p.counts[type]} available`
